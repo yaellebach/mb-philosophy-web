@@ -1,5 +1,5 @@
 // Coffre : clé tirée du mot de passe (PBKDF2, puis AES-GCM). Elle est gardée sur l’appareil sous une forme non exportable.
-const SALT = "Gt/mOzarr7vtXTox3TgbFw==", TEST = "yQfD4B7rE5yCh2O2lVBFuXAPACINsN5ES/TndwOdxni9UTiDOzpUwKQ=", ROUNDS = 600000;
+const SALT = "O75HYi/3unDUFUZQhUMr8w==", TEST = "Wa9S7CLtS5rzfYVTL/HYD1IZEWlAboybakAsG2G4olxl1U3L9FGtJVU=", ROUNDS = 600000;
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 function vault(mode, action) {
   return new Promise((done, fail) => {
@@ -8,7 +8,7 @@ function vault(mode, action) {
   });
 }
 async function derive(password) {
-  const clean = password.normalize("NFC").trim().toLowerCase().replace(/[\s-]+/g, "-");
+  const clean = password.normalize("NFC").toLowerCase().replace(/[\s-]+/g, "");
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(clean), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(SALT), iterations: ROUNDS}, base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
 }
