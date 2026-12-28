@@ -1,6 +1,6 @@
 // Sert l’application déchiffrée sous app/ ; seuls des fichiers chiffrés circulent et sont conservés hors ligne.
-importScripts("coffre.js?v=52deeab5cad9");
-const FILES = {"index.html": "a12d819595eebc433a57.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, SHELL = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png", "icone-512.png"], CACHE = "mb-coffre";
+importScripts("coffre.js?v=b6272c2aa2f0");
+const FILES = {"index.html": "dab33247017bc06687cb.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, SHELL = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png", "icone-512.png"], CACHE = "mb-coffre";
 const root = new URL("./", self.location), at = name => new URL(name, root).href;
 async function sealed(name) {
   const cache = await caches.open(CACHE), url = at("coffre/" + FILES[name]); let found = await cache.match(url);
