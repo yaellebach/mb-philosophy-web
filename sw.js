@@ -1,6 +1,6 @@
 // Sert l’application déchiffrée sous app/ ; seuls des fichiers chiffrés circulent et sont conservés hors ligne.
-importScripts("coffre.js?v=7c8ac89117f5");
-const FILES = {"index.html": "54671c64458326d03b8d.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, SHELL = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png", "icone-512.png"], CACHE = "mb-coffre";
+importScripts("coffre.js?v=52deeab5cad9");
+const FILES = {"index.html": "a12d819595eebc433a57.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, SHELL = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png", "icone-512.png"], CACHE = "mb-coffre";
 const root = new URL("./", self.location), at = name => new URL(name, root).href;
 async function sealed(name) {
   const cache = await caches.open(CACHE), url = at("coffre/" + FILES[name]); let found = await cache.match(url);
@@ -23,7 +23,7 @@ async function announce() {
   const pages = (await self.clients.matchAll({type: "window"})).filter(page => page.url.startsWith(at("app/")));
   await Promise.all(pages.map(async page => {
     const heard = await new Promise(done => {
-      const {port1, port2} = new MessageChannel(); port1.onmessage = () => done(true); setTimeout(done, 2500, false);
+      const {port1, port2} = new MessageChannel(); port1.onmessage = () => done(true); setTimeout(done, 8000, false); // Un téléphone lent répond tard : ne pas rouvrir une page qui se charge encore.
       page.postMessage("mb-version", [port2]);
     });
     if (!heard) await page.navigate(root.href + new URL(page.url).hash).catch(() => {});
