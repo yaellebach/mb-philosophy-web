@@ -15,7 +15,8 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center; backgr
 main { width: min(100%, 380px); text-align: center; } img { width: 120px; border-radius: 26px; } h1 { font-size: 1.9rem; margin: 12px 0 4px; letter-spacing: -.02em; } p { color: #D5D1E6; margin: 0 0 22px; }
 label { display: block; text-align: left; font-weight: 600; margin-bottom: 6px; } input { width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid #6a6f8c; background: #1b2034; color: #fff; }
 button { width: 100%; margin-top: 14px; font: inherit; font-weight: 650; padding: 13px; border: 0; border-radius: 12px; background: #EAE6F5; color: #252C43; } button:disabled { opacity: .6; }
-:focus-visible { outline: 3px solid #D9B978; outline-offset: 2px; } #etat { margin-top: 16px; min-height: 3em; }
+:focus-visible { outline: 3px solid #D9B978; outline-offset: 2px; } #etat { margin-top: 16px; min-height: 3em; } [hidden] { display: none !important; }
+progress { width: 100%; height: 12px; accent-color: #C4A777; } .voir { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 6px 0 0; font-weight: 400; } .voir input { width: 22px; height: 22px; margin: 0; padding: 0; }
 </style>
 </head>
 <body>
@@ -26,34 +27,85 @@ button { width: 100%; margin-top: 14px; font: inherit; font-weight: 650; padding
     <input type="text" name="username" value="MB-Philosophy" autocomplete="username" hidden>
     <label for="mot">Mot de passe</label>
     <input id="mot" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <label class="voir"><input id="voir" type="checkbox"> Afficher le mot de passe</label>
     <button>Ouvrir</button>
   </form>
   <p id="etat" role="status">Ouverture…</p>
+  <progress id="avance" max="1" value="0" aria-label="Téléchargement" hidden></progress>
+  <button id="reessayer" type="button" hidden>Réessayer</button>
 </main>
 <script src="coffre.js"></script>
 <script>
-const form = document.querySelector("#acces"), state = document.querySelector("#etat"), field = document.querySelector("#mot");
-async function enter() {
-  form.hidden = true; state.textContent = "Ouverture… Le premier chargement peut prendre une minute.";
-  await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
-  navigator.storage?.persist?.(); location.replace("app/" + (location.hash === "#verrouiller" ? "" : location.hash));
+(() => {
+const {vault, derive, unseal, valid, files} = window.MBCoffre;
+const form = document.querySelector("#acces"), state = document.querySelector("#etat"), field = document.querySelector("#mot"), bar = document.querySelector("#avance"), again = document.querySelector("#reessayer");
+const route = () => ["#verrouiller", "#panne"].includes(location.hash) ? "" : location.hash;
+const guard = window.isSecureContext && Boolean(navigator.serviceWorker);
+const within = (promise, ms) => Promise.race([promise, new Promise((_, fail) => setTimeout(fail, ms, new Error("délai")))]);
+const store = () => window.caches ? caches.open("mb-coffre").catch(() => null) : null;
+/** Un fichier chiffré : copie de l’appareil, sinon téléchargement avec avancement et trois essais. */
+async function download(name, progress) {
+  const url = new URL("coffre/" + files[name], location.href.split("#")[0]).href, cache = await store(), kept = await cache?.match(url).catch(() => null);
+  if (kept) return new Uint8Array(await kept.arrayBuffer());
+  for (let attempt = 1; ; attempt++) try {
+    const answer = await fetch(url); if (!answer.ok) throw new Error("réponse " + answer.status);
+    const total = Number(answer.headers.get("Content-Length")) || 0, reader = answer.body?.getReader(), parts = []; let got = 0;
+    if (!reader) return new Uint8Array(await answer.arrayBuffer());
+    for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) progress(Math.min(1, got / total)); }
+    const data = new Uint8Array(await new Blob(parts).arrayBuffer());
+    await cache?.put(url, new Response(data, {headers: {"Content-Type": "application/octet-stream"}})).catch(() => {});
+    return data;
+  } catch (error) { if (attempt === 3) throw error; await new Promise(done => setTimeout(done, attempt * 1200)); }
 }
+const show = (text, part) => { state.textContent = text; bar.hidden = part === undefined; if (part !== undefined) bar.value = part; };
+const loading = part => show(`Téléchargement de l’application : ${Math.round(part * 100)} %`, part);
+/** Sans gardien (navigation privée, page ouverte dans une autre application) : tout se déchiffre ici, dans la page. */
+async function direct(key) {
+  const names = Object.keys(files), done = names.map(() => 0), links = {}; let html = "";
+  const plain = async (name, index) => {
+    const data = await unseal(key, await download(name, part => { done[index] = part; loading(done.reduce((a, b) => a + b) / names.length); })); done[index] = 1;
+    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).blob();
+  };
+  for (const [index, name] of names.entries()) {
+    const blob = await plain(name, index);
+    if (name === "index.html") html = await blob.text(); else links[name] = URL.createObjectURL(new Blob([blob], {type: "text/javascript"}));
+  }
+  show("Ouverture…", 1); window.MB_FICHIERS = links;
+  html = html.replace(/<script src="(textes-\d+\.js)"><\/script>/g, (_, name) => `<script src="${links[name]}"><\/script>`).replaceAll('="../', '="');
+  history.replaceState(null, "", location.pathname + location.search + route());
+  document.open(); document.write(html); document.close();
+}
+async function enter(key) {
+  form.hidden = again.hidden = true; show("Ouverture…");
+  if (location.hash === "#panne" || !guard) return direct(key);
+  try {
+    await within(navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready), 20000);
+    // La clé doit être lisible par le gardien ; sinon, ouverture directe.
+    if (!await vault("readonly", s => s.get("cle"))) throw new Error("clé absente");
+  } catch { return direct(key); }
+  await download("index.html", loading);
+  navigator.storage?.persist?.(); show("Ouverture…", 1); location.replace("app/" + route());
+}
+let held;
+const open = async key => { held = key; try { await enter(key); } catch { form.hidden = true; again.hidden = false; show("L’application n’a pas pu se télécharger en entier. Vérifiez la connexion, puis réessayez : ce qui est déjà reçu est gardé."); } };
+again.addEventListener("click", () => open(held));
 (async () => {
-  if (!window.isSecureContext || !navigator.serviceWorker || !crypto.subtle) { state.textContent = "Ce navigateur ne permet pas d’ouvrir l’application. Utilisez Safari, Chrome, Edge ou Firefox à jour, hors navigation privée."; return; }
-  if (location.hash === "#verrouiller") await vault("readwrite", s => s.delete("cle"));
-  const key = await vault("readonly", s => s.get("cle"));
-  if (key && await valid(key)) return enter();
-  form.hidden = false; state.textContent = ""; field.focus();
-})().catch(() => { state.textContent = "L’application n’a pas pu s’ouvrir. Vérifiez la connexion, puis rechargez la page."; });
+  if (!window.isSecureContext || !window.crypto?.subtle || !window.DecompressionStream) { show("Ce navigateur est trop ancien pour ouvrir l’application. Mettez l’appareil à jour (iOS 16.4 ou plus récent), ou utilisez Safari, Chrome, Edge ou Firefox à jour."); return; }
+  if (location.hash === "#verrouiller") await vault("readwrite", s => s.delete("cle")).catch(() => {});
+  const key = await vault("readonly", s => s.get("cle")).catch(() => null);
+  if (key && await valid(key)) return open(key);
+  form.hidden = false; show(""); field.focus();
+})();
+document.querySelector("#voir").addEventListener("change", event => { field.type = event.target.checked ? "text" : "password"; });
 form.addEventListener("submit", async event => {
-  event.preventDefault(); const button = form.querySelector("button"); button.disabled = true; state.textContent = "Vérification…";
+  event.preventDefault(); const button = form.querySelector("button"); button.disabled = true; show("Vérification du mot de passe…");
   try {
     const key = await derive(field.value);
-    if (!await valid(key)) { state.textContent = "Mot de passe incorrect."; field.select(); return; }
-    await vault("readwrite", s => s.put(key, "cle")); await enter();
-  } catch { form.hidden = false; state.textContent = "L’application n’a pas pu s’ouvrir. Vérifiez la connexion, puis réessayez."; }
-  finally { button.disabled = false; }
+    if (!await valid(key)) { show("Mot de passe incorrect. Les majuscules, les espaces et les tirets ne comptent pas."); field.select(); return; }
+    await vault("readwrite", s => s.put(key, "cle")).catch(() => {}); await open(key);
+  } finally { button.disabled = false; }
 });
+})();
 </script>
 </body>
 </html>
