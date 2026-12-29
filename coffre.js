@@ -16,5 +16,5 @@ async function derive(password) {
 }
 const unseal = (key, data) => crypto.subtle.decrypt({name: "AES-GCM", iv: data.subarray(0, 12)}, key, data.subarray(12));
 const valid = key => unseal(key, bytes(TEST)).then(() => true, () => false);
-return {vault, derive, unseal, valid, files: {"index.html": "49ec5a033955c5c54699.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, sizes: {"index.html": 13703548, "textes-1.js": 6654127, "textes-2.js": 6784326, "textes-3.js": 6790228, "textes-4.js": 6555038, "textes-5.js": 1708939, "moteur-echecs.js": 1453942}};
+return {vault, derive, unseal, valid, files: {"index.html": "df92dff2b6a6464d525f.bin", "textes-1.js": "a2b072a3291349348d79.bin", "textes-2.js": "90adca1d798af227f32e.bin", "textes-3.js": "abc7607a7b89212a8a8a.bin", "textes-4.js": "8f96cc1236c937db07ca.bin", "textes-5.js": "afc73f8e6c1a96b19fc9.bin", "moteur-echecs.js": "58c21152e160baa1a40c.bin"}, sizes: {"index.html": 13704226, "textes-1.js": 6654127, "textes-2.js": 6784326, "textes-3.js": 6790228, "textes-4.js": 6555038, "textes-5.js": 1708939, "moteur-echecs.js": 1453942}};
 })();
