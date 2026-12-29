@@ -4,18 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#252C43">
+<meta name="theme-color" content="#FAF8F3">
 <title>MB-Philosophy</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="icon" href="icone-180.png">
+<script>{ let theme = null; try { theme = localStorage.getItem("mb-theme"); } catch {} document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }</script>
 <style>
-:root { color-scheme: dark; } * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #252C43; color: #fff; font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
-main { width: min(100%, 380px); text-align: center; } img { width: 120px; border-radius: 26px; } h1 { font-size: 1.9rem; margin: 12px 0 4px; letter-spacing: -.02em; } p { color: #D5D1E6; margin: 0 0 22px; }
-label { display: block; text-align: left; font-weight: 600; margin-bottom: 6px; } input { width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid #6a6f8c; background: #1b2034; color: #fff; }
-button { width: 100%; margin-top: 14px; font: inherit; font-weight: 650; padding: 13px; border: 0; border-radius: 12px; background: #EAE6F5; color: #252C43; } button:disabled { opacity: .6; }
-:focus-visible { outline: 3px solid #D9B978; outline-offset: 2px; } #etat { margin-top: 16px; min-height: 3em; } [hidden] { display: none !important; }
+/* Mêmes fonds que l’application, clair ou sombre : l’ouverture ne change pas de couleur. */
+:root { color-scheme: light; --fond: #FAF8F3; --texte: #252C43; --second: #5b6078; --champ: #fff; --trait: #c9c5d8; --bouton: #252C43; --surbouton: #FAF8F3; }
+:root[data-theme="dark"] { color-scheme: dark; --fond: #15182A; --texte: #f1eff8; --second: #aeb3c8; --champ: #1b2034; --trait: #4a5070; --bouton: #EAE6F5; --surbouton: #252C43; }
+* { box-sizing: border-box; } html { background: var(--fond); } [hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--fond); color: var(--texte); font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+main { width: min(100%, 380px); text-align: center; } img { width: 120px; border-radius: 26px; } h1 { font-size: 1.9rem; margin: 12px 0 4px; letter-spacing: -.02em; } p { color: var(--second); margin: 0 0 22px; }
+label { display: block; text-align: left; font-weight: 600; margin-bottom: 6px; } input { width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--trait); background: var(--champ); color: var(--texte); }
+button { width: 100%; margin-top: 14px; font: inherit; font-weight: 650; padding: 13px; border: 0; border-radius: 12px; background: var(--bouton); color: var(--surbouton); } button:disabled { opacity: .6; }
+:focus-visible { outline: 3px solid #C4A777; outline-offset: 2px; } #etat { margin-top: 16px; min-height: 3em; }
 progress { width: 100%; height: 12px; accent-color: #C4A777; } .voir { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 6px 0 0; font-weight: 400; } .voir input { width: 22px; height: 22px; margin: 0; padding: 0; }
 </style>
 </head>
@@ -34,68 +38,60 @@ progress { width: 100%; height: 12px; accent-color: #C4A777; } .voir { display: 
   <progress id="avance" max="1" value="0" aria-label="Téléchargement" hidden></progress>
   <button id="reessayer" type="button" hidden>Réessayer</button>
 </main>
-<script src="coffre.js"></script>
+<script src="coffre.js?v=3cb2a304e0b7"></script>
 <script>
+// L’application s’ouvre dans cette page même : aucune navigation, aucune redirection, donc aucun va-et-vient possible.
 (() => {
-const {vault, derive, unseal, valid, files} = window.MBCoffre;
+const {vault, derive, unseal, valid, files, sizes} = window.MBCoffre;
 const form = document.querySelector("#acces"), state = document.querySelector("#etat"), field = document.querySelector("#mot"), bar = document.querySelector("#avance"), again = document.querySelector("#reessayer");
-const route = () => ["#verrouiller", "#panne"].includes(location.hash) ? "" : location.hash;
-const guard = window.isSecureContext && Boolean(navigator.serviceWorker);
-const within = (promise, ms) => Promise.race([promise, new Promise((_, fail) => setTimeout(fail, ms, new Error("délai")))]);
-const store = () => window.caches ? caches.open("mb-coffre").catch(() => null) : null;
-/** Un fichier chiffré : copie de l’appareil, sinon téléchargement avec avancement et trois essais. */
-async function download(name, progress) {
-  const url = new URL("coffre/" + files[name], location.href.split("#")[0]).href, cache = await store(), kept = await cache?.match(url).catch(() => null);
-  if (kept) return new Uint8Array(await kept.arrayBuffer());
+const names = Object.keys(files), whole = Object.values(sizes).reduce((a, b) => a + b), got = {};
+const store = () => window.caches ? caches.open("mb-coffre").catch(() => null) : Promise.resolve(null), at = name => new URL(name, location.href.split("#")[0]).href;
+const show = (text, part) => { state.textContent = text; bar.hidden = part === undefined; if (part !== undefined) bar.value = part; };
+const progress = (name, size) => { got[name] = size; const part = Math.min(1, Object.values(got).reduce((a, b) => a + b, 0) / whole); show(`Chargement : ${Math.round(part * 100)} %`, part); };
+/** Un fichier chiffré : copie de l’appareil, sinon téléchargement, avec trois essais. */
+async function download(name) {
+  const url = at("coffre/" + files[name]), cache = await store(), kept = await cache?.match(url).catch(() => null);
+  if (kept) { const data = new Uint8Array(await kept.arrayBuffer()); if (data.length === sizes[name]) { progress(name, data.length); return data; } }
   for (let attempt = 1; ; attempt++) try {
     const answer = await fetch(url); if (!answer.ok) throw new Error("réponse " + answer.status);
-    const total = Number(answer.headers.get("Content-Length")) || 0, reader = answer.body?.getReader(), parts = []; let got = 0;
-    if (!reader) return new Uint8Array(await answer.arrayBuffer());
-    for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) progress(Math.min(1, got / total)); }
-    const data = new Uint8Array(await new Blob(parts).arrayBuffer());
+    const data = new Uint8Array(sizes[name]), reader = answer.body.getReader(); let size = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; data.set(value, size); size += value.length; progress(name, size); }
+    if (size !== sizes[name]) throw new Error("fichier incomplet");
     await cache?.put(url, new Response(data, {headers: {"Content-Type": "application/octet-stream"}})).catch(() => {});
     return data;
   } catch (error) { if (attempt === 3) throw error; await new Promise(done => setTimeout(done, attempt * 1200)); }
 }
-const show = (text, part) => { state.textContent = text; bar.hidden = part === undefined; if (part !== undefined) bar.value = part; };
-const loading = part => show(`Téléchargement de l’application : ${Math.round(part * 100)} %`, part);
-/** Sans gardien (navigation privée, page ouverte dans une autre application) : tout se déchiffre ici, dans la page. */
-async function direct(key) {
-  const names = Object.keys(files), done = names.map(() => 0), links = {}; let html = "";
-  const plain = async (name, index) => {
-    const data = await unseal(key, await download(name, part => { done[index] = part; loading(done.reduce((a, b) => a + b) / names.length); })); done[index] = 1;
-    return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).blob();
-  };
-  for (const [index, name] of names.entries()) {
-    const blob = await plain(name, index);
-    if (name === "index.html") html = await blob.text(); else links[name] = URL.createObjectURL(new Blob([blob], {type: "text/javascript"}));
-  }
-  show("Ouverture…", 1); window.MB_FICHIERS = links;
-  html = html.replace(/<script src="(textes-\d+\.js)"><\/script>/g, (_, name) => `<script src="${links[name]}"><\/script>`).replaceAll('="../', '="');
-  history.replaceState(null, "", location.pathname + location.search + route());
-  document.open(); document.write(html); document.close();
-}
+const unzip = async (key, name) => new Blob([await unseal(key, await download(name))]).stream().pipeThrough(new DecompressionStream("gzip"));
+const script = async (key, name) => URL.createObjectURL(new Blob([await new Response(await unzip(key, name)).arrayBuffer()], {type: "text/javascript"}));
+const run = link => new Promise((done, fail) => { const tag = document.createElement("script"); tag.src = link; tag.onload = () => { tag.remove(); URL.revokeObjectURL(link); done(); }; tag.onerror = fail; document.head.append(tag); });
 async function enter(key) {
-  form.hidden = again.hidden = true; show("Ouverture…");
-  if (location.hash === "#panne" || !guard) return direct(key);
-  try {
-    await within(navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready), 20000);
-    // La clé doit être lisible par le gardien ; sinon, ouverture directe.
-    if (!await vault("readonly", s => s.get("cle"))) throw new Error("clé absente");
-  } catch { return direct(key); }
-  await download("index.html", loading);
-  navigator.storage?.persist?.(); show("Ouverture…", 1); location.replace("app/" + route());
+  form.hidden = again.hidden = true; progress("index.html", 0);
+  // Textes intégraux d’abord, un par un ; ils restent en mémoire quand l’application prend la place de cette page.
+  for (const name of names.filter(name => name.startsWith("textes-"))) await run(await script(key, name));
+  window.MB_FICHIERS = {"moteur-echecs.js": await script(key, "moteur-echecs.js")};
+  const reader = (await unzip(key, "index.html")).pipeThrough(new TextDecoderStream()).getReader(); let piece = "", part = await reader.read();
+  // Première tranche assez grande pour contenir tous les styles : pas d’éclair blanc.
+  while (!part.done && piece.length < 1e6) { piece += part.value; part = await reader.read(); }
+  show("Ouverture…", 1);
+  history.replaceState(null, "", location.pathname + (["#verrouiller", "#panne"].includes(location.hash) ? "" : location.hash));
+  document.open(); document.write(piece); piece = "";
+  while (!part.done) { piece += part.value; if (piece.length > 1e6) { document.write(piece); piece = ""; } part = await reader.read(); }
+  document.write(piece); document.close();
+  keep().catch(() => {});
+}
+/** Une fois ouverte : garder de quoi rouvrir hors ligne, effacer les fichiers des versions précédentes. */
+async function keep() {
+  navigator.storage?.persist?.().catch(() => {}); const cache = await store(); if (!cache) return;
+  const shell = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png"].map(at), wanted = new Set([...shell, ...names.map(name => at("coffre/" + files[name]))]);
+  // Une version plus récente vient de paraître : ne pas mélanger, la prochaine ouverture s’en chargera.
+  if (!(await (await fetch(at("coffre.js"), {cache: "no-store"})).text()).includes(files["index.html"])) return;
+  await cache.addAll(shell.map(url => new Request(url, {cache: "reload"})));
+  for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+  await navigator.serviceWorker?.register("sw.js", {updateViaCache: "none"});
 }
 let held;
-const open = async key => { held = key; try { await enter(key); } catch { form.hidden = true; again.hidden = false; show("L’application n’a pas pu se télécharger en entier. Vérifiez la connexion, puis réessayez : ce qui est déjà reçu est gardé."); } };
+const open = async key => { held = key; try { await enter(key); } catch { form.hidden = true; again.hidden = false; show("L’application n’a pas pu se charger en entier. Vérifiez la connexion, puis réessayez : ce qui est déjà reçu est gardé."); } };
 again.addEventListener("click", () => open(held));
-(async () => {
-  if (!window.isSecureContext || !window.crypto?.subtle || !window.DecompressionStream) { show("Ce navigateur est trop ancien pour ouvrir l’application. Mettez l’appareil à jour (iOS 16.4 ou plus récent), ou utilisez Safari, Chrome, Edge ou Firefox à jour."); return; }
-  if (location.hash === "#verrouiller") await vault("readwrite", s => s.delete("cle")).catch(() => {});
-  const key = await vault("readonly", s => s.get("cle")).catch(() => null);
-  if (key && await valid(key)) return open(key);
-  form.hidden = false; show(""); field.focus();
-})();
 document.querySelector("#voir").addEventListener("change", event => { field.type = event.target.checked ? "text" : "password"; });
 form.addEventListener("submit", async event => {
   event.preventDefault(); const button = form.querySelector("button"); button.disabled = true; show("Vérification du mot de passe…");
@@ -105,6 +101,13 @@ form.addEventListener("submit", async event => {
     await vault("readwrite", s => s.put(key, "cle")).catch(() => {}); await open(key);
   } finally { button.disabled = false; }
 });
+(async () => {
+  if (!window.isSecureContext || !window.crypto?.subtle || !window.DecompressionStream) { show("Ce navigateur est trop ancien pour ouvrir l’application. Mettez l’appareil à jour (iOS 16.4 ou plus récent), ou utilisez Safari, Chrome, Edge ou Firefox à jour."); return; }
+  if (location.hash === "#verrouiller") await vault("readwrite", s => s.delete("cle")).catch(() => {});
+  const key = await vault("readonly", s => s.get("cle")).catch(() => null);
+  if (key && await valid(key)) return open(key);
+  form.hidden = false; show(""); field.focus();
+})();
 })();
 </script>
 </body>

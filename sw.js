@@ -1,48 +1,14 @@
-// Sert l’application déchiffrée sous app/ ; seuls des fichiers chiffrés circulent et sont conservés hors ligne.
-importScripts("coffre.js?v=41be15439f50");
-const {vault, unseal, files: FILES} = self.MBCoffre, SHELL = ["./", "coffre.js", "manifest.webmanifest", "icone-180.png", "icone-512.png"], CACHE = "mb-coffre";
-const root = new URL("./", self.location), at = name => new URL(name, root).href;
-async function sealed(name) {
-  const cache = await caches.open(CACHE), url = at("coffre/" + FILES[name]); let found = await cache.match(url);
-  if (!found) { found = await fetch(url); if (!found.ok) throw new Error(name); await cache.put(url, found.clone()); }
-  return found;
-}
-async function everything() {
-  for (const name of Object.keys(FILES)) await sealed(name);
-  const cache = await caches.open(CACHE), keep = new Set([...Object.values(FILES).map(f => at("coffre/" + f)), ...SHELL.map(at)]);
-  for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
-}
-self.addEventListener("install", event => event.waitUntil((async () => {
-  // Mise à jour : la nouvelle version ne prend la place de l’ancienne qu’une fois entièrement téléchargée.
-  const cache = await caches.open(CACHE), update = (await cache.keys()).length > 0;
-  if (update) for (const name of Object.keys(FILES)) await sealed(name);
-  await cache.addAll(SHELL.map(name => new Request(at(name), {cache: "reload"}))); await self.skipWaiting();
-})()));
-// Les pages ouvertes sont prévenues ; une page trop ancienne pour répondre est rouverte sur la nouvelle version.
-async function announce() {
-  const pages = (await self.clients.matchAll({type: "window"})).filter(page => page.url.startsWith(at("app/")));
-  await Promise.all(pages.map(async page => {
-    const heard = await new Promise(done => {
-      const {port1, port2} = new MessageChannel(); port1.onmessage = () => done(true); setTimeout(done, 8000, false); // Un téléphone lent répond tard : ne pas rouvrir une page qui se charge encore.
-      page.postMessage("mb-version", [port2]);
-    });
-    if (!heard) await page.navigate(root.href + new URL(page.url).hash).catch(() => {});
-  }));
-}
-self.addEventListener("activate", event => {
-  // Hors du délai d’activation : une page rouverte attend que le gardien soit actif.
-  event.waitUntil(self.clients.claim().then(() => { announce().catch(() => {}); }));
-});
-async function open(name, event) {
-  const key = await vault("readonly", s => s.get("cle")); if (!key) return Response.redirect(root.href, 302);
-  const plain = await unseal(key, new Uint8Array(await (await sealed(name)).arrayBuffer()));
-  if (name === "index.html") event.waitUntil(everything().catch(() => {}));
-  return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip")), {headers: {"Content-Type": (name.endsWith(".js") ? "text/javascript" : "text/html") + "; charset=utf-8", "Cache-Control": "no-store"}});
-}
+// Gardien réduit au strict nécessaire : rendre la page d’accès hors ligne. Il ne sert, ne redirige ni ne recharge jamais l’application.
+const CACHE = "mb-coffre", root = new URL("./", self.location).href;
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", event => {
-  const url = new URL(event.request.url); if (event.request.method !== "GET" || !url.href.startsWith(root.href)) return;
-  const path = url.pathname.slice(root.pathname.length);
-  if (path.startsWith("app/")) { const name = path.slice(4) || "index.html"; if (FILES[name]) event.respondWith(open(name, event).catch(() => name === "index.html" ? Response.redirect(root.href + "#panne", 302) : Response.error())); return; }
-  if (path.startsWith("coffre/")) return;
-  event.respondWith(fetch(event.request).catch(async () => (await caches.match(url.origin + url.pathname)) ?? Response.error()));
+  const url = new URL(event.request.url), path = url.href.startsWith(root) ? url.pathname.slice(new URL(root).pathname.length) : null;
+  if (event.request.method !== "GET" || path === null || path.startsWith("coffre/") || url.search.startsWith("?maj")) return;
+  // Page d’accès toujours demandée au réseau, jamais à une vieille copie du navigateur.
+  const page = event.request.mode === "navigate";
+  event.respondWith((page ? fetch(url.href, {cache: "no-store"}) : fetch(event.request)).catch(async () => {
+    if (path.startsWith("app/")) return Response.redirect(root, 302);
+    return (await (await caches.open(CACHE)).match(url.origin + url.pathname)) ?? Response.error();
+  }));
 });
